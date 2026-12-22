@@ -3,7 +3,7 @@ name: Update nucwar.cz data
 on:
   schedule:
     - cron: '0 6,18 * * *'
-  workflow_dispatch: # Umožní ruční spuštění na jedno kliknutí
+  workflow_dispatch:
 
 jobs:
   update-and-deploy:
@@ -27,12 +27,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python update_data.py
 
-      - name: Upload data.json to Wedos via FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+      - name: Upload data.json to Wedos via SFTP
+        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
         with:
           server: ${{ secrets.FTP_SERVER }}
+          port: 22
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: /www/domains/nucwar.cz/ # Případně uprav podle tvé cesty na Wedosu
-          include: |
-            data.json
+          local_path: './data.json'
+          remote_path: '/www/'
