@@ -1,0 +1,38 @@
+name: Update nucwar.cz data
+
+on:
+  schedule:
+    - cron: '0 6,18 * * *'
+  workflow_dispatch: # Umožní ruční spuštění na jedno kliknutí
+
+jobs:
+  update-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install feedparser google-genai
+
+      - name: Run update_data.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python update_data.py
+
+      - name: Upload data.json to Wedos via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: /www/domains/nucwar.cz/ # Případně uprav podle tvé cesty na Wedosu
+          include: |
+            data.json
