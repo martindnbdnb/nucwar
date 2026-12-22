@@ -36,3 +36,4 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           local_path: './data.json'
           remote_path: '/www/'
+          sftp_only: true
