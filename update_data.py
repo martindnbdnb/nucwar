@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from datetime import datetime, timezone
 import feedparser
 from google import genai
@@ -90,7 +91,7 @@ Požadovaná struktura JSON (vrať POUZE validní JSON bez markdownu a bez komen
   ],
   "timeline": [
     {{
-      "date": "2026-12-21",
+      "date": "2026-12-22",
       "region": "Globální",
       "impact": "medium",
       "title": "Krátký věcný titulek v češtině",
@@ -106,15 +107,23 @@ Pravidla:
 - Do `timeline` vyber 4 nejrelevantnější události ze zpráv.
 """
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.2
-        )
-    )
-    return json.loads(response.text)
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2
+                )
+            )
+            return json.loads(response.text)
+        except Exception as e:
+            if "503" in str(e) and attempt < 2:
+                print(f"Model je přetížený (503), zkouším znovu za 15 sekund... (pokus {attempt + 1}/3)")
+                time.sleep(15)
+            else:
+                raise
 
 if __name__ == "__main__":
     print("Stahuji RSS kanály...")
