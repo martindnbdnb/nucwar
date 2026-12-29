@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import feedparser
 from datetime import datetime, timezone
 from google import genai
@@ -64,14 +65,26 @@ Vrať VÝHRADNĚ validní JSON v přesně této struktuře (bez markdown obalu):
 }}
 """
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
-    )
+    for attempt in range(1, 5):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            break
+        except Exception as e:
+            err = str(e)
+            if "503" in err or "UNAVAILABLE" in err or "429" in err:
+                if attempt == 4:
+                    raise
+                print(f"API je přetížené (pokus {attempt}/4), zkouším znovu za 20 sekund...")
+                time.sleep(20)
+            else:
+                raise
 
     data = json.loads(response.text)
     data["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
