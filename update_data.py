@@ -1,137 +1,88 @@
 import os
 import json
-import time
-from datetime import datetime, timezone
 import feedparser
+from datetime import datetime, timezone
 from google import genai
 from google.genai import types
 
-# RSS zdroje pro monitoring globální bezpečnosti
 RSS_FEEDS = [
     "https://feeds.bbci.co.uk/news/world/rss.xml",
-    "https://www.reutersagency.com/feed/?best-topics=political-general&post_type=best",
-    "https://www.iaea.org/feeds/topnews"
+    "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml",
+    "https://www.iaea.org/feeds/topnews",
+    "https://news.google.com/rss/search?q=nuclear+OR+DEFCON+OR+ICBM+OR+NATO+Russia&hl=en-US&gl=US&ceid=US:en",
+    "https://news.google.com/rss/search?q=Cuba+US+military+OR+Russia+OR+UN&hl=en-US&gl=US&ceid=US:en"
 ]
 
-def fetch_latest_headlines(limit_per_feed=10):
+def fetch_headlines(max_per_feed=8):
     headlines = []
     for url in RSS_FEEDS:
         try:
             feed = feedparser.parse(url)
-            for entry in feed.entries[:limit_per_feed]:
+            for entry in feed.entries[:max_per_feed]:
                 title = entry.get("title", "").strip()
-                published = entry.get("published", "")
                 if title:
-                    headlines.append(f"- {title} ({published})")
+                    headlines.append(f"- {title}")
         except Exception as e:
-            print(f"Chyba při stahování RSS {url}: {e}")
+            print(f"Chyba při načítání {url}: {e}")
     return "\n".join(headlines)
 
-def generate_risk_assessment(headlines_text):
+def generate_assessment(headlines):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     prompt = f"""
-Jsi analytik globální bezpečnosti pro datový dashboard nucwar.cz.
-Na základě následujících aktuálních zpráv z RSS a tvých znalostí o stavu jaderného rizika (Bulletin of the Atomic Scientists - Doomsday Clock, veřejné odhady DEFCON) vygeneruj přesný JSON objekt.
+Jsi globální bezpečnostní analytik pro dashboard nucwar.cz.
+Na základě níže uvedených aktuálních titulků z RSS a veřejných OSINT indikátorů (včetně Hodin soudného dne) vypracuj věcné, faktické vyhodnocení rizika jaderného konfliktu v češtině.
 
-Aktuální zprávy:
-{headlines_text}
+Vždy zahrň do pole "hotspots" minimálně tato ohniska:
+1. Východní Evropa (Ukrajina / Rusko / NATO)
+2. Blízký východ (Írán / Izrael / USA)
+3. Indo-Pacifik (Tchaj-wan / KLDR / Čína)
+4. Kuba a Karibik (vojenská eskalace USA–Kuba, diplomatické reakce Ruska, Číny a Rady bezpečnosti OSN)
 
-Požadovaná struktura JSON (vrať POUZE validní JSON bez markdownu a bez komentářů):
+Aktuální titulky:
+{headlines}
+
+Vrať VÝHRADNĚ validní JSON v přesně této struktuře (bez markdown obalu):
 {{
-  "last_updated": "{now_iso}",
-  "doomsday_clock": {{
-    "seconds_to_midnight": 89,
-    "year": 2026,
-    "source": "Bulletin of the Atomic Scientists"
-  }},
-  "defcon": {{
-    "estimated_level": 3,
-    "description": "Zvýšená pohotovost na základě veřejných OSINT indikátorů"
-  }},
-  "global_escalation_index": 64,
-  "risk_horizon_days": 1420,
+  "updated_at": "ISO-8601 UTC timestamp",
+  "risk_index": 0-100 (celé číslo),
+  "defcon": 1-5 (celé číslo, 5 = klid, 1 = maximální pohotovost),
+  "doomsday_clock": "např. 89 sekund do půlnoci",
+  "summary": "Stručné shrnutí globální situace (2-3 věty).",
   "hotspots": [
     {{
-      "id": "eastern_europe",
-      "name": "Východní Evropa / Ukrajina",
-      "score": 78,
-      "trend": "stable",
-      "summary": "Stručné, věcné shrnutí aktuální situace v češtině (max 2 věty)."
-    }},
-    {{
-      "id": "middle_east",
-      "name": "Blízký východ / Írán",
-      "score": 71,
-      "trend": "up",
-      "summary": "..."
-    }},
-    {{
-      "id": "korean_peninsula",
-      "name": "Korejský poloostrov",
-      "score": 62,
-      "trend": "stable",
-      "summary": "..."
-    }},
-    {{
-      "id": "taiwan_strait",
-      "name": "Tchaj-wanský průliv",
-      "score": 55,
-      "trend": "up",
-      "summary": "..."
-    }},
-    {{
-      "id": "india_pakistan",
-      "name": "Indie a Pákistán",
-      "score": 41,
-      "trend": "down",
-      "summary": "..."
+      "id": "kuba",
+      "name": "Kuba a Karibik",
+      "level": "KRITICKÉ" | "VYSOKÉ" | "ZVÝŠENÉ" | "NÍZKÉ",
+      "score": 0-100,
+      "status": "Krátký popis aktuálního dění (1-2 věty)."
     }}
   ],
-  "timeline": [
-    {{
-      "date": "2026-12-22",
-      "region": "Globální",
-      "impact": "medium",
-      "title": "Krátký věcný titulek v češtině",
-      "description": "Jedna věta bez senzacechtivosti."
-    }}
+  "key_events": [
+    "Krátký bod z aktuálního dění (max 5 bodů)"
   ]
 }}
-
-Pravidla:
-- Hodnoty `trend` mohou být pouze "up", "down" nebo "stable".
-- Hodnoty `impact` mohou být pouze "low", "medium" nebo "high".
-- Piš vše česky, věcně a fakticky.
-- Do `timeline` vyber 4 nejrelevantnější události ze zpráv.
 """
 
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.2
-                )
-            )
-            return json.loads(response.text)
-        except Exception as e:
-            if "503" in str(e) and attempt < 2:
-                print(f"Model je přetížený (503), zkouším znovu za 15 sekund... (pokus {attempt + 1}/3)")
-                time.sleep(15)
-            else:
-                raise
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.2,
+        ),
+    )
 
-if __name__ == "__main__":
-    print("Stahuji RSS kanály...")
-    headlines = fetch_latest_headlines()
-    print("Spouštím analýzu přes Gemini API...")
-    data = generate_risk_assessment(headlines)
+    data = json.loads(response.text)
+    data["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return data
 
+def main():
+    headlines = fetch_headlines()
+    data = generate_assessment(headlines)
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+    print("data.json úspěšně vygenerován.")
 
-    print("Hotovo! Soubor data.json byl úspěšně vygenerován.")
+if __name__ == "__main__":
+    main()
