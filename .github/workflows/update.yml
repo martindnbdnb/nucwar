@@ -1,4 +1,4 @@
-name: Update nucwar.cz data
+name: Update Nucwar Data
 
 on:
   schedule:
@@ -6,34 +6,30 @@ on:
   workflow_dispatch:
 
 jobs:
-  update-and-deploy:
+  update:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout repozitáře
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Nastavení Pythonu
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Install dependencies
-        run: |
-          pip install feedparser google-genai
+      - name: Instalace závislostí
+        run: pip install feedparser google-genai
 
-      - name: Run update_data.py
+      - name: Generování data.json
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python update_data.py
 
-      - name: Upload data.json to Wedos via SFTP
+      - name: Nahrání data.json na Wedos přes SFTP
         uses: wlixcc/SFTP-Deploy-Action@v1.2.4
         with:
-          server: ${{ secrets.FTP_SERVER }}
-          port: 22
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
+          username: ${{ secrets.SFTP_USER }}
+          server: ${{ secrets.SFTP_HOST }}
+          password: ${{ secrets.SFTP_PASS }}
           local_path: './data.json'
-          remote_path: '/www/'
-          sftp_only: true
+          remote_path: '/www/domains/nucwar.cz/'
