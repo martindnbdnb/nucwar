@@ -1,9 +1,11 @@
 import os
 import json
 import re
+import math
 import time
 import feedparser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from google import genai
 from google.genai import types
 
@@ -23,8 +25,10 @@ def fetch_headlines(max_per_feed=8):
             feed = feedparser.parse(url)
             for entry in feed.entries[:max_per_feed]:
                 title = entry.get("title", "").strip()
+                published = entry.get("published", "").strip()
                 if title:
-                    headlines.append(f"- {title}")
+                    suffix = f" ({published})" if published else ""
+                    headlines.append(f"- {title}{suffix}")
         except Exception as e:
             print(f"Chyba při načítání {url}: {e}")
     return "\n".join(headlines)
@@ -35,6 +39,16 @@ def parse_json_safe(text):
     cleaned = re.sub(r"\s*```$", "", cleaned)
     return json.loads(cleaned)
 
+def format_prague_now():
+    try:
+        tz = ZoneInfo("Europe/Prague")
+        now_local = datetime.now(tz)
+        zone_label = now_local.strftime("%Z") or "CET"
+        return now_local.strftime(f"%Y-%m-%d %H:%M {zone_label}")
+    except Exception:
+        now_local = datetime.now(timezone(timedelta(hours=1)))
+        return now_local.strftime("%Y-%m-%d %H:%M CET")
+
 def generate_assessment(headlines):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
@@ -42,43 +56,58 @@ def generate_assessment(headlines):
 Jsi globální bezpečnostní analytik pro OSINT dashboard nucwar.cz.
 Na základě níže uvedených aktuálních titulků z RSS a veřejných OSINT indikátorů (včetně Hodin soudného dne) vypracuj věcné, faktické vyhodnocení rizika jaderného konfliktu v češtině.
 
-Vždy zahrň do pole "hotspots" přesně těchto 6 ohnisek:
-1. Kuba a Karibik (podtitulek: "USA / Kuba / Rusko / OSN")
-2. Východní Evropa (podtitulek: "Ukrajina / NATO / Rusko")
-3. Blízký východ (podtitulek: "Írán / Izrael / USA")
-4. Korejský poloostrov (podtitulek: "KLDR / Jižní Korea / USA")
-5. Indo-Pacifik (podtitulek: "Čína / Tchaj-wan / USA")
-6. Jižní Asie (podtitulek: "Indie / Pákistán")
+Vždy zahrň do pole "hotspots" přesně těchto 6 ohnisek (zachovej přesně anglické hodnoty trend: "up", "stable", nebo "down"):
+1. region: "Kuba a Karibik", parties: "USA / Kuba / Rusko / OSN"
+2. region: "Východní Evropa", parties: "Ukrajina / NATO / Rusko"
+3. region: "Blízký východ", parties: "Írán / Izrael"
+4. region: "Korejský poloostrov", parties: "KLDR / Jižní Korea / USA"
+5. region: "Tchaj-wanský průliv", parties: "Čína / USA"
+6. region: "Jižní Asie", parties: "Indie / Pákistán"
 
 Aktuální titulky:
 {headlines}
 
 Vrať VÝHRADNĚ validní JSON v přesně této struktuře (bez markdown obalu):
 {{
-  "updated_at": "ISO-8601 UTC timestamp",
-  "risk_index": 0-100 (celé číslo),
-  "index_delta_7d": "+2 %" (krátký odhad změny za posledních 7 dní, např. "+5 %", "0 %", "-1 %"),
-  "defcon": 1-5 (celé číslo, 5 = klid, 1 = maximální pohotovost),
-  "defcon_label": "např. Zvýšená pohotovost nebo Kritická pohotovost",
-  "doomsday_seconds": 85 (celé číslo — sekundy do půlnoci dle nejaktuálnějších údajů Bulletin of the Atomic Scientists),
-  "doomsday_clock": "např. 85 sekund do půlnoci",
-  "doomsday_delta": "např. -4 s oproti předchozímu roku",
-  "summary": "Stručné shrnutí globální situace (2-3 věty).",
+  "doomsdayClock": {{
+    "secondsToMidnight": 89,
+    "changeText": "např. -1 s oproti předchozímu roku",
+    "maxSeconds": 180
+  }},
+  "defcon": {{
+    "level": 3,
+    "label": "např. Zvýšená pohotovost nebo Kritická pohotovost"
+  }},
+  "globalIndex": {{
+    "score": 64,
+    "trend7d": "+2 %"
+  }},
   "hotspots": [
     {{
-      "id": "kuba",
-      "name": "Kuba a Karibik",
-      "subtitle": "USA / Kuba / Rusko / OSN",
-      "level": "KRITICKÉ" | "VYSOKÉ" | "ZVÝŠENÉ" | "NÍZKÉ",
-      "score": 0-100,
-      "status": "Krátký věcný popis aktuálního dění (1-2 věty).",
-      "trend": "Roste" | "Stagnuje" | "Klesá"
+      "region": "Kuba a Karibik",
+      "parties": "USA / Kuba / Rusko / OSN",
+      "score": 82,
+      "trend": "up",
+      "summary": "Krátký věcný popis aktuálního dění (1-2 věty)."
     }}
   ],
-  "key_events": [
-    "Krátký bod z aktuálního dění (max 5 bodů)"
+  "timeline": [
+    {{
+      "date": "YYYY-MM-DD",
+      "source": "Reuters",
+      "category": "Vojenská akce",
+      "impact": 3,
+      "text": "Stručný popis zachycené události (1-2 věty)."
+    }}
   ]
 }}
+
+Pravidla:
+- "score" v hotspots i globalIndex je celé číslo 0-100.
+- "defcon.level" je celé číslo 1-5 (1 = nejvyšší pohotovost, 5 = běžný stav).
+- "doomsdayClock.secondsToMidnight" nastav podle nejaktuálnějších údajů Bulletin of the Atomic Scientists.
+- "trend" smí být výhradně "up", "stable" nebo "down".
+- "timeline" obsahuje 4 až 6 nejvýznamnějších událostí seřazených od nejnovější (záporné "impact" snižuje riziko, kladné zvyšuje).
 """
 
     for attempt in range(1, 5):
@@ -103,9 +132,30 @@ Vrať VÝHRADNĚ validní JSON v přesně této struktuře (bez markdown obalu):
                 raise
 
     data = parse_json_safe(response.text)
-    data["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Pevně řízená pole pro naprostou kompatibilitu s index.html
+    data["siteConfig"] = {
+        "authorName": "Martin Mazur",
+        "contactEmail": "mail@martinmazur.cz"
+    }
+    data["lastUpdated"] = format_prague_now()
+
+    if isinstance(data.get("doomsdayClock"), dict):
+        data["doomsdayClock"].setdefault("maxSeconds", 180)
+
+    score = max(0, min(100, int(data.get("globalIndex", {}).get("score", 64))))
+    horizon_years = max(0.15, min(15.0, 3.42 * math.exp(-0.04 * (score - 64))))
+    target_dt = datetime.now(timezone.utc) + timedelta(days=horizon_years * 365.25)
+    data["riskHorizon"] = {
+        "targetIsoDate": target_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    }
+
     if isinstance(data.get("hotspots"), list):
         data["hotspots"].sort(key=lambda x: x.get("score", 0), reverse=True)
+
+    if isinstance(data.get("timeline"), list):
+        data["timeline"].sort(key=lambda x: x.get("date", ""), reverse=True)
+
     return data
 
 def main():
