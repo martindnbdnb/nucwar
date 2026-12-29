@@ -31,5 +31,6 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           server: ${{ secrets.FTP_SERVER }}
           password: ${{ secrets.FTP_PASSWORD }}
+          sftp_only: true
           local_path: './data.json'
           remote_path: '/www/domains/nucwar.cz/'
